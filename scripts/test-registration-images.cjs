@@ -7,12 +7,18 @@ const assert = require('node:assert/strict');
     const elements = new Map();
     let draws = 0;
     let failDecode = false;
+    let failBlobDecode = false;
+    let fallbackReads = 0;
     const context = {
-      Set, Map, File, Blob, Error, console, window: { addEventListener() {} },
+      Set, Map, File, Blob, Error, console, setTimeout, clearTimeout,
+      FileReader: class {
+        readAsDataURL(file) { fallbackReads++; queueMicrotask(() => { this.result = 'data:image/jpeg;base64,dGVzdA=='; this.onload(); }); }
+        abort() { this.onabort?.(); }
+      }, window: { addEventListener() {} },
       URL: { createObjectURL: () => 'blob:test', revokeObjectURL: () => {} },
       Image: class {
         naturalWidth = 1200; naturalHeight = 1600;
-        set src(value) { queueMicrotask(() => failDecode ? this.onerror() : this.onload()); }
+        set src(value) { queueMicrotask(() => (failDecode || (failBlobDecode && value.startsWith('blob:'))) ? this.onerror() : this.onload()); }
       },
       document: {
         getElementById(id) { if (!elements.has(id)) elements.set(id, { addEventListener() {} }); return elements.get(id); },
@@ -35,6 +41,13 @@ const assert = require('node:assert/strict');
       assert.ok(result.size < limit * 1024 * 1024);
     }
     assert.equal(draws, 7);
+    if (page === 'repartidores.html') {
+      failBlobDecode = true;
+      const fallback = await vm.runInContext(`${functionName}(input)`, context);
+      assert.equal(await fallback.text(), 'normalized JPEG');
+      assert.equal(fallbackReads, 1);
+      failBlobDecode = false;
+    }
     context.input = new File(['not an image'], 'document.jpg', { type: 'image/jpeg' });
     failDecode = true;
     await assert.rejects(vm.runInContext(`${functionName}(input)`, context), /leer/);
