@@ -29,6 +29,17 @@ const assert = require('node:assert/strict');
     };
     vm.createContext(context);
     vm.runInContext(fs.readFileSync(page, 'utf8').match(/<script>([\s\S]*?)<\/script>/)[1], context);
+    if (page === 'repartidores.html') {
+      const textFields = ['name','phone','email','postalCode','address','colony','municipality','vehicle','plates','interestMunicipality'];
+      const fileFields = ['circulation','identity','addressProof','selfie'];
+      for (const id of textFields) Object.assign(context.document.getElementById(id), { type: 'text', value: 'test' });
+      for (const id of fileFields) Object.assign(context.document.getElementById(id), { type: 'file', value: '', files: [new File(['test'], 'test.jpg', { type: 'image/jpeg' })] });
+      assert.equal(vm.runInContext('missingDriverFields().length', context), 0, 'Actual selected files must count even if value is empty');
+      context.document.getElementById('identity').files = [];
+      context.document.getElementById('identity').value = 'stale.jpg';
+      context.document.getElementById('plates').value = '   ';
+      assert.equal(vm.runInContext('missingDriverFields().map(item=>item[0]).join(",")', context), 'plates,identity');
+    }
     // Small mobile files must be decoded and re-encoded, not passed through with their original bytes.
     for (const type of ['image/jpeg', 'image/png', 'image/webp', 'image/jpg', 'image/pjpeg', '', 'application/octet-stream']) {
       context.input = new File(['original mobile bytes'], 'document.jpg', { type });
